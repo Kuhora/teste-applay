@@ -1,7 +1,9 @@
-import { calcularIdade, limiteDigitos, somenteDigitos } from "./formatacao.js";
+import { calcularIdade, dataCivilAtual, limiteDigitos, somenteDigitos } from "./formatacao.js";
 
 const limitePdf = 5 * 1024 * 1024;
 const erroPdf = "Selecione um arquivo PDF válido.";
+const idadeMinima = 17;
+const idadeMaxima = 120;
 
 export function cpfValido(cpf) {
   if (cpf.length !== limiteDigitos || !/^\d+$/.test(cpf) || /^(\d)\1+$/.test(cpf)) return false;
@@ -17,18 +19,38 @@ export function cpfValido(cpf) {
   return true;
 }
 
+function diasNoMes(ano, mes) {
+  const bissexto = ano % 4 === 0 && (ano % 100 !== 0 || ano % 400 === 0);
+  const diasPorMes = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return diasPorMes[mes - 1];
+}
+
 function dataExistente(data) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return false;
   const [ano, mes, dia] = data.split("-").map(Number);
-  const bissexto = ano % 4 === 0 && (ano % 100 !== 0 || ano % 400 === 0);
-  const diasPorMes = [31, bissexto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return ano > 0 && dia >= 1 && dia <= diasPorMes[mes - 1];
+  return ano > 0 && dia >= 1 && dia <= diasNoMes(ano, mes);
+}
+
+export function limitesNascimento(referencia = dataCivilAtual()) {
+  const [ano, mes, dia] = referencia.split("-").map(Number);
+  function recuarAnos(anos) {
+    const anoLimite = ano - anos;
+    const diaLimite = Math.min(dia, diasNoMes(anoLimite, mes));
+    return [String(anoLimite).padStart(4, "0"), referencia.slice(5, 7), String(diaLimite).padStart(2, "0")].join("-");
+  }
+
+  // A primeira data aceita é o dia seguinte ao corte de 121 anos.
+  const corte = new Date(recuarAnos(idadeMaxima + 1));
+  corte.setUTCDate(corte.getUTCDate() + 1);
+  return { min: corte.toISOString().slice(0, 10), max: recuarAnos(idadeMinima) };
 }
 
 export function validarNascimento(nascimento, referencia) {
   if (!nascimento) return "Informe a data de nascimento.";
   if (!dataExistente(nascimento) || nascimento > referencia) return "Data de nascimento inválida.";
-  if (calcularIdade(nascimento, referencia) < 17) return "O candidato deve ter pelo menos 17 anos.";
+  const idade = calcularIdade(nascimento, referencia);
+  if (idade < idadeMinima) return "O candidato deve ter pelo menos 17 anos.";
+  if (idade > idadeMaxima) return "Verifique a data de nascimento informada.";
   return "";
 }
 
@@ -41,7 +63,7 @@ function emailValido(email) {
     && partesDominio.every(parte => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(parte));
 }
 
-export function validarCandidato(entrada, { candidatos, idEdicao, opcoes, referencia }) {
+export function validarCandidato(entrada, { opcoes, referencia }) {
   const dados = {
     cpf: somenteDigitos(entrada.cpf),
     nome: entrada.nome.trim().replace(/\s+/g, " "),
@@ -57,9 +79,6 @@ export function validarCandidato(entrada, { candidatos, idEdicao, opcoes, refere
 
   if (!entrada.cpf.trim()) erros.cpf = "Informe o CPF.";
   else if (!cpfValido(dados.cpf)) erros.cpf = "CPF inválido.";
-  else if (candidatos.some(candidato => candidato.id !== idEdicao && somenteDigitos(candidato.cpf) === dados.cpf)) {
-    erros.cpf = "Este CPF já está cadastrado.";
-  }
 
   const partesNome = dados.nome.split(" ");
   const componenteNome = /^\p{L}[\p{L}\p{M}]*(?:[-'’]\p{L}[\p{L}\p{M}]*)*$/u;
@@ -92,7 +111,9 @@ export async function validarCurriculo(arquivo) {
   if (!/\.pdf$/i.test(arquivo.name) || arquivo.type !== "application/pdf" || arquivo.size < 5) return erroPdf;
 
   try {
-    return await arquivo.slice(0, 5).text() === "%PDF-" ? "" : erroPdf;
+    if (await arquivo.slice(0, 5).text() !== "%PDF-") return erroPdf;
+    const final = await arquivo.slice(-1024).text();
+    return /%%EOF[\x00\t\n\f\r ]*$/.test(final) ? "" : erroPdf;
   } catch {
     return erroPdf;
   }

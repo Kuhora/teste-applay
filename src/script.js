@@ -3,7 +3,7 @@ import {
   dataCivilAtual, formatarCelular, formatarCpf, limiteDigitos, mostrarCurriculo, mostrarHabilidades,
   nascimentoComIdade, ocultarCpf, somenteDigitos,
 } from "./formatacao.js";
-import { validarCandidato, validarCurriculo } from "./validacoes.js";
+import { limitesNascimento, validarCandidato, validarCurriculo } from "./validacoes.js";
 import {
   atualizarCandidato, bancoAindaNaoExiste, cadastrarCandidato, excluirCandidato, inicializarBanco,
   listarCandidatos as carregarCandidatosDoBanco,
@@ -53,7 +53,6 @@ const candidatosIniciais = [
 const candidatos = [];
 
 const modalCandidato = document.getElementById("modalCandidato");
-const modal = new window.bootstrap.Modal(modalCandidato);
 const formulario = document.getElementById("formularioCandidato");
 const campos = formulario.elements;
 const preencherMascaras = {
@@ -77,6 +76,8 @@ const controlesValidacao = {
   status: [campos.status],
 };
 let tentouSalvar = false;
+let cpfDuplicado = null;
+const mensagemCpfDuplicado = "Este CPF já está cadastrado.";
 for (const opcao of opcoesHabilidades) opcao.setAttribute("aria-describedby", "erro-habilidades");
 const botaoNovo = document.getElementById("novoCandidato");
 const busca = document.getElementById("busca");
@@ -84,7 +85,6 @@ const filtroStatus = document.getElementById("filtroStatus");
 const contador = document.getElementById("contador");
 const botaoSalvar = document.getElementById("salvarCandidato");
 const painel = document.getElementById("painel");
-const detalhes = new window.bootstrap.Offcanvas(painel);
 const statusPainel = document.getElementById("statusPainel");
 const atualizacao = document.getElementById("atualizacao");
 const nota = document.getElementById("nota");
@@ -94,13 +94,15 @@ const textoNota = document.getElementById("textoNota");
 const mensagemNota = document.getElementById("mensagemNota");
 const confirmacao = document.getElementById("confirmacao");
 const aviso = document.getElementById("aviso");
-const toast = new window.bootstrap.Toast(aviso, { delay: 2700 });
 
 for (const seletor of [campos.status, statusPainel, filtroStatus]) {
   for (const etapa of etapas) seletor.add(new Option(etapa));
 }
 
 let banco;
+let modal;
+let detalhes;
+let toast;
 let renderizarCandidatos;
 let gravando = false;
 let candidatoEmEdicao = null;
@@ -133,6 +135,15 @@ async function carregarDemonstrativos() {
 }
 
 async function carregarInterface() {
+  const bootstrap = window.bootstrap;
+  if (!bootstrap?.Modal || !bootstrap.Offcanvas || !bootstrap.Toast || !bootstrap.Tooltip) {
+    contador.textContent = "Não foi possível carregar a interface. Verifique sua conexão e recarregue a página.";
+    return;
+  }
+  modal = new bootstrap.Modal(modalCandidato);
+  detalhes = new bootstrap.Offcanvas(painel);
+  toast = new bootstrap.Toast(aviso, { delay: 2700 });
+
   try {
     const demonstrativos = await carregarDemonstrativos();
     banco = await inicializarBanco(demonstrativos);
@@ -188,7 +199,8 @@ function notificar(mensagem) {
 
 function devolverFoco() {
   const destino = document.getElementById(botaoOrigem.id);
-  (destino && !destino.hidden ? destino : botaoNovo).focus();
+  destino?.focus();
+  if (!destino || document.activeElement !== destino) botaoNovo.focus();
   botaoOrigem = null;
 }
 
@@ -311,6 +323,9 @@ function abrirModal(botao, candidato = null) {
   toast.hide();
   candidatoEmEdicao = candidato;
   botaoOrigem = botao;
+  const { min, max } = limitesNascimento();
+  campos.nascimento.min = min;
+  campos.nascimento.max = max;
   document.getElementById("tituloModal").textContent = candidato ? "Editar candidato" : "Novo candidato";
   if (candidato) {
     for (const campo of ["cpf", "nome", "celular", "email", "sexo", "nascimento", "status", "observacoes"]) {
@@ -336,7 +351,9 @@ function aplicarMascara(campo, formatar) {
   let ultimoValor = campo.value;
 
   campo.addEventListener("beforeinput", () => {
-    anterior = { valor: campo.value, inicio: campo.selectionStart, fim: campo.selectionEnd };
+    anterior = {
+      valor: campo.value, inicio: campo.selectionStart, fim: campo.selectionEnd, direcao: campo.selectionDirection,
+    };
   });
 
   campo.addEventListener("input", evento => {
@@ -345,7 +362,17 @@ function aplicarMascara(campo, formatar) {
     let digitos = somenteDigitos(campo.value);
     let posicao = somenteDigitos(campo.value.slice(0, campo.selectionStart)).length;
 
-    if (edicao && evento.inputType?.startsWith("insert") && digitos.length > limiteDigitos) {
+    const insercao = evento.inputType?.startsWith("insert");
+    if (edicao && insercao) {
+      const texto = evento.data ?? campo.value.slice(edicao.inicio, campo.selectionStart);
+      if (texto && !somenteDigitos(texto)) {
+        campo.value = edicao.valor;
+        campo.setSelectionRange(edicao.inicio, edicao.fim, edicao.direcao);
+        return;
+      }
+    }
+
+    if (edicao && insercao && digitos.length > limiteDigitos) {
       const antes = somenteDigitos(edicao.valor.slice(0, edicao.inicio));
       const depois = somenteDigitos(edicao.valor.slice(edicao.fim));
       const espaco = limiteDigitos - antes.length - depois.length;
@@ -428,7 +455,8 @@ async function salvarCandidato(evento) {
   }
   if (falha) {
     if (falha.name === "ConstraintError") {
-      mostrarErros({ cpf: "Este CPF já está cadastrado." });
+      cpfDuplicado = candidato.cpf;
+      mostrarErros({ cpf: mensagemCpfDuplicado });
       campos.cpf.focus();
     } else {
       notificar(mensagemDeArmazenamento(falha, "Não foi possível salvar o candidato. Tente novamente."));
@@ -437,6 +465,7 @@ async function salvarCandidato(evento) {
     return;
   }
 
+  cpfDuplicado = null;
   if (curriculo) curriculo.url = mesmoArquivo ? anterior.url : URL.createObjectURL(curriculo.arquivo);
   if (!mesmoArquivo) revogarCurriculo(anterior);
   if (original) Object.assign(original, candidato);
@@ -465,14 +494,13 @@ function validarFormulario() {
   const entrada = Object.fromEntries(formularioDados);
   entrada.habilidades = formularioDados.getAll("habilidades");
   const resultado = validarCandidato(entrada, {
-    candidatos,
-    idEdicao: candidatoEmEdicao?.id,
     opcoes,
     referencia: dataCivilAtual(),
   });
   if (campos.nascimento.validity.badInput) resultado.erros.nascimento = "Data de nascimento inválida.";
   if (campos.email.validity.typeMismatch) resultado.erros.email = "Informe um e-mail válido.";
-  mostrarErros(resultado.erros);
+  if (resultado.dados.cpf !== cpfDuplicado) cpfDuplicado = null;
+  mostrarErros(cpfDuplicado ? { ...resultado.erros, cpf: mensagemCpfDuplicado } : resultado.erros);
   return resultado;
 }
 
@@ -514,6 +542,7 @@ modalCandidato.addEventListener("hidden.bs.modal", () => {
   formulario.reset();
   for (const preencher of Object.values(preencherMascaras)) preencher("");
   tentouSalvar = false;
+  cpfDuplicado = null;
   mostrarErros({});
   mostrarErroArquivo();
   candidatoEmEdicao = null;
