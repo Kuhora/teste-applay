@@ -5,7 +5,7 @@ import {
 } from "./formatacao.js";
 import { validarCandidato, validarCurriculo } from "./validacoes.js";
 import {
-  atualizarCandidato, cadastrarCandidato, excluirCandidato, inicializarBanco,
+  atualizarCandidato, bancoAindaNaoExiste, cadastrarCandidato, excluirCandidato, inicializarBanco,
   listarCandidatos as carregarCandidatosDoBanco,
 } from "./armazenamento.js";
 
@@ -109,9 +109,33 @@ let botaoOrigem = null;
 let estadoInicial = "";
 let abrirEdicao = false;
 
+async function carregarDemonstrativos() {
+  if (!(await bancoAindaNaoExiste())) return candidatosIniciais;
+
+  try {
+    const url = new URL("../assets/curriculo.pdf", import.meta.url);
+    const resposta = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!resposta.ok) return candidatosIniciais;
+
+    const tipo = "application/pdf";
+    const marina = new File([await resposta.blob()], "Marina-Lopes.pdf", { type: tipo });
+    if (await validarCurriculo(marina)) return candidatosIniciais;
+    const rafael = new File([marina], "Rafael-Costa.pdf", { type: tipo });
+    const arquivos = new Map([[1, marina], [2, rafael]]);
+
+    return candidatosIniciais.map(candidato => {
+      const arquivo = arquivos.get(candidato.id);
+      return arquivo ? { ...candidato, curriculo: { arquivo } } : candidato;
+    });
+  } catch {
+    return candidatosIniciais;
+  }
+}
+
 async function carregarInterface() {
   try {
-    banco = await inicializarBanco(candidatosIniciais);
+    const demonstrativos = await carregarDemonstrativos();
+    banco = await inicializarBanco(demonstrativos);
     const registros = await carregarCandidatosDoBanco(banco);
     for (const candidato of registros) {
       if (candidato.curriculo) candidato.curriculo.url = URL.createObjectURL(candidato.curriculo.arquivo);

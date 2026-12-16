@@ -4,6 +4,15 @@ const nomeBanco = "applay";
 const versao = 1;
 const nomeStore = "candidatos";
 
+export async function bancoAindaNaoExiste() {
+  try {
+    const bancos = await indexedDB.databases?.();
+    return bancos?.every(banco => banco.name !== nomeBanco) ?? false;
+  } catch {
+    return false;
+  }
+}
+
 function prepararCandidato({ id, cpf, curriculo, ...demaisDados }) {
   const digitos = somenteDigitos(cpf);
   if (digitos.length !== limiteDigitos) throw new TypeError("O CPF deve conter 11 dígitos.");
