@@ -614,4 +614,32 @@ painel.addEventListener("hidden.bs.offcanvas", () => {
   candidatoNoPainel = null;
 });
 
+const raiz = document.documentElement;
+const temaSistema = matchMedia("(prefers-color-scheme: dark)");
+const botaoTema = document.getElementById("alternarTema");
+const iconeTema = botaoTema.firstElementChild;
+
+function aplicarTema(escuro) {
+  raiz.classList.toggle("escuro", escuro);
+  iconeTema.classList.toggle("bi-sun", escuro);
+  iconeTema.classList.toggle("bi-moon", !escuro);
+  const acao = escuro ? "Ativar tema claro" : "Ativar tema escuro";
+  botaoTema.title = acao;
+  botaoTema.setAttribute("aria-label", acao);
+}
+
+function atualizarTema() {
+  const manual = raiz.dataset.temaManual;
+  aplicarTema(manual ? manual === "escuro" : temaSistema.matches);
+}
+
+botaoTema.addEventListener("click", () => {
+  const tema = raiz.classList.contains("escuro") ? "claro" : "escuro";
+  raiz.dataset.temaManual = tema;
+  aplicarTema(tema === "escuro");
+  try { localStorage.setItem("applay.tema", tema); } catch {}
+});
+temaSistema.addEventListener("change", atualizarTema);
+atualizarTema();
+
 carregarInterface();
