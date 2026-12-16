@@ -1,4 +1,4 @@
-import { formatarCelular, mostrarCurriculo, mostrarHabilidades, normalizar, ocultarCpf } from "./formatacao.js";
+import { formatarCelular, mostrarCurriculo, mostrarHabilidades, normalizar, ocultarCpf, somenteDigitos } from "./formatacao.js";
 
 export const etapas = ["Cadastrado", "Em análise", "Entrevista", "Aprovado", "Reprovado"];
 
@@ -29,12 +29,14 @@ observarTabela.observe(tabela);
 
 function filtrar(candidatos) {
   const termo = normalizar(busca.value);
-  const cpf = /^[\d.\s-]+$/.test(termo) ? termo.replace(/\D/g, "") : "";
+  const cpfOculto = /^\*{3}\.\d{3}\.\*{3}-\*{2}$/.test(termo);
+  const cpf = /^[\d.\s-]+$/.test(termo) ? somenteDigitos(termo) : "";
   const resultado = candidatos.filter(candidato => {
     if (filtro.value && filtro.value !== candidato.status) return false;
     return normalizar(candidato.nome).includes(termo)
       || normalizar(candidato.email).includes(termo)
-      || (cpf && candidato.cpf.replace(/\D/g, "").includes(cpf));
+      || (cpfOculto && ocultarCpf(candidato.cpf) === termo)
+      || (cpf && candidato.cpf.includes(cpf));
   });
 
   if (ordem === "nome") {

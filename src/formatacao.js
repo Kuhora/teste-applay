@@ -2,18 +2,27 @@ export function normalizar(texto) {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
+export const limiteDigitos = 11;
+
+export function somenteDigitos(valor) {
+  return valor.replace(/\D/g, "");
+}
+
 export function ocultarCpf(cpf) {
-  if (/^\*{3}\.\d{3}\.\*{3}-\*{2}$/.test(cpf)) return cpf;
-  const digitos = cpf.replace(/\D/g, "");
-  const trecho = digitos.length === 11 ? digitos.slice(3, 6) : "***";
+  const trecho = cpf.length === limiteDigitos ? cpf.slice(3, 6) : "***";
   return `***.${trecho}.***-**`;
 }
 
+export function formatarCpf(cpf) {
+  return cpf.replace(/^(\d{3})(?=\d)/, "$1.")
+    .replace(/^(\d{3}\.\d{3})(?=\d)/, "$1.")
+    .replace(/^(\d{3}\.\d{3}\.\d{3})(?=\d)/, "$1-");
+}
+
 export function formatarCelular(celular) {
-  const digitos = celular.replace(/\D/g, "");
-  return /^\d{10,11}$/.test(digitos)
-    ? digitos.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3")
-    : celular;
+  if (!celular) return "";
+  return `(${celular}`.replace(/^(\(\d{2})(?=\d)/, "$1) ")
+    .replace(/(\d{5})(?=\d)/, "$1-");
 }
 
 export function nascimentoComIdade(data) {

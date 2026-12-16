@@ -1,12 +1,15 @@
 import { etapas, iniciarLista } from "./listagem.js";
-import { formatarCelular, mostrarCurriculo, mostrarHabilidades, nascimentoComIdade, ocultarCpf } from "./formatacao.js";
+import {
+  formatarCelular, formatarCpf, limiteDigitos, mostrarCurriculo, mostrarHabilidades,
+  nascimentoComIdade, ocultarCpf, somenteDigitos,
+} from "./formatacao.js";
 
 const candidatos = [
   {
     id: 1,
-    cpf: "***.482.***-**",
+    cpf: "00048213780",
     nome: "Marina Lopes",
-    celular: "(11) 99999-XXXX",
+    celular: "00999990001",
     email: "marina@example.com",
     sexo: "Feminino",
     nascimento: "1995-03-14",
@@ -17,9 +20,9 @@ const candidatos = [
   },
   {
     id: 2,
-    cpf: "***.513.***-**",
+    cpf: "00051364239",
     nome: "Rafael Costa",
-    celular: "(11) 99999-XXXX",
+    celular: "00999990002",
     email: "rafael@example.com",
     sexo: "Masculino",
     nascimento: "1992-07-27",
@@ -30,9 +33,9 @@ const candidatos = [
   },
   {
     id: 3,
-    cpf: "***.544.***-**",
+    cpf: "00054485142",
     nome: "Beatriz Souza",
-    celular: "(11) 99999-XXXX",
+    celular: "00999990003",
     email: "beatriz@example.com",
     sexo: "Feminino",
     nascimento: "1998-11-09",
@@ -47,6 +50,10 @@ const modalCandidato = document.getElementById("modalCandidato");
 const modal = new window.bootstrap.Modal(modalCandidato);
 const formulario = document.getElementById("formularioCandidato");
 const campos = formulario.elements;
+const preencherMascaras = {
+  cpf: aplicarMascara(campos.cpf, formatarCpf),
+  celular: aplicarMascara(campos.celular, formatarCelular),
+};
 const opcoesHabilidades = formulario.querySelectorAll('[name="habilidades"]');
 const botaoNovo = document.getElementById("novoCandidato");
 const botaoSalvar = document.getElementById("salvarCandidato");
@@ -167,7 +174,8 @@ function abrirModal(botao, candidato = null) {
   document.getElementById("tituloModal").textContent = candidato ? "Editar candidato" : "Novo candidato";
   if (candidato) {
     for (const campo of ["cpf", "nome", "celular", "email", "sexo", "nascimento", "status", "observacoes"]) {
-      campos[campo].value = candidato[campo];
+      if (preencherMascaras[campo]) preencherMascaras[campo](candidato[campo]);
+      else campos[campo].value = candidato[campo];
     }
     for (const opcao of opcoesHabilidades) {
       opcao.checked = candidato.habilidades.includes(opcao.value);
@@ -181,6 +189,63 @@ function abrirModal(botao, candidato = null) {
 
 function estadoFormulario() {
   return new URLSearchParams(new FormData(formulario)).toString();
+}
+
+function aplicarMascara(campo, formatar) {
+  let anterior = null;
+  let ultimoValor = campo.value;
+
+  campo.addEventListener("beforeinput", () => {
+    anterior = { valor: campo.value, inicio: campo.selectionStart, fim: campo.selectionEnd };
+  });
+
+  campo.addEventListener("input", evento => {
+    const edicao = anterior;
+    anterior = null;
+    let digitos = somenteDigitos(campo.value);
+    let posicao = somenteDigitos(campo.value.slice(0, campo.selectionStart)).length;
+
+    if (edicao && evento.inputType?.startsWith("insert") && digitos.length > limiteDigitos) {
+      const antes = somenteDigitos(edicao.valor.slice(0, edicao.inicio));
+      const depois = somenteDigitos(edicao.valor.slice(edicao.fim));
+      const espaco = limiteDigitos - antes.length - depois.length;
+      const inseridos = digitos.slice(antes.length, posicao).slice(0, espaco);
+      digitos = antes + inseridos + depois;
+      posicao = antes.length + inseridos.length;
+    } else if (!edicao && digitos.length > limiteDigitos) {
+      const conhecidos = somenteDigitos(ultimoValor);
+      if (conhecidos.length === limiteDigitos) {
+        posicao -= digitos.length - conhecidos.length;
+        digitos = conhecidos;
+      }
+    }
+
+    const voltar = evento.inputType === "deleteContentBackward";
+    const avancar = evento.inputType === "deleteContentForward";
+    if (edicao && (voltar || avancar) && edicao.inicio === edicao.fim
+        && digitos === somenteDigitos(edicao.valor) && campo.value !== edicao.valor) {
+      // A exclusão nativa atingiu apenas um separador.
+      const indice = posicao - Number(voltar);
+      if (indice >= 0 && indice < digitos.length) {
+        digitos = digitos.slice(0, indice) + digitos.slice(indice + 1);
+        posicao = indice;
+      }
+    }
+
+    const formatado = formatar(digitos.slice(0, limiteDigitos));
+    ultimoValor = formatado;
+    if (campo.value === formatado) return;
+    campo.value = formatado;
+    const digitoAnterior = [...formatado.matchAll(/\d/g)][Math.min(posicao, limiteDigitos) - 1];
+    const cursor = digitoAnterior ? digitoAnterior.index + 1 : 0;
+    campo.setSelectionRange(cursor, cursor);
+  });
+
+  return valor => {
+    anterior = null;
+    ultimoValor = formatar(valor);
+    campo.value = ultimoValor;
+  };
 }
 
 function salvarCandidato(evento) {
@@ -201,7 +266,8 @@ function salvarCandidato(evento) {
     if (anterior) URL.revokeObjectURL(anterior.url);
   }
   for (const [campo, valor] of dados) {
-    if (campo !== "habilidades") candidato[campo] = valor.trim();
+    if (campo === "habilidades") continue;
+    candidato[campo] = preencherMascaras[campo] ? somenteDigitos(valor).slice(0, limiteDigitos) : valor.trim();
   }
   candidato.habilidades = habilidades;
   candidato.atualizado = new Date().toLocaleDateString("pt-BR");
@@ -241,6 +307,7 @@ modalCandidato.addEventListener("hide.bs.modal", evento => {
 
 modalCandidato.addEventListener("hidden.bs.modal", () => {
   formulario.reset();
+  for (const preencher of Object.values(preencherMascaras)) preencher("");
   opcoesHabilidades[0].setCustomValidity("");
   candidatoEmEdicao = null;
   anexo = null;
