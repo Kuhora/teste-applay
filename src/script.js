@@ -1,142 +1,357 @@
+import { etapas, iniciarLista } from "./listagem.js";
+import { formatarCelular, mostrarCurriculo, mostrarHabilidades, nascimentoComIdade, ocultarCpf } from "./formatacao.js";
+
 const candidatos = [
   {
     id: 1,
-    cpf: "42604610876",
-    nome: "Lucas Vieira Dias",
-    celular: "11957770782",
-    email: "lvdias98@gmail.com",
-    sexo: "Masculino",
-    nascimento: "1998-12-01",
-    habilidades: ["html", "css", "js"],
+    cpf: "***.482.***-**",
+    nome: "Marina Lopes",
+    celular: "(11) 99999-XXXX",
+    email: "marina@example.com",
+    sexo: "Feminino",
+    nascimento: "1995-03-14",
+    habilidades: ["HTML", "CSS", "Bootstrap"],
+    status: "Em análise",
+    observacoes: "Disponível para entrevistas no período da tarde.",
+    atualizado: "15/12/2026",
   },
   {
     id: 2,
-    cpf: "42604610876",
-    nome: "Nelson Santana",
-    celular: "11957770782",
-    email: "lvdias98@gmail.com",
+    cpf: "***.513.***-**",
+    nome: "Rafael Costa",
+    celular: "(11) 99999-XXXX",
+    email: "rafael@example.com",
     sexo: "Masculino",
-    nascimento: "1998-12-01",
-    habilidades: ["html", "css", "js"],
+    nascimento: "1992-07-27",
+    habilidades: ["HTML", "CSS", "JS"],
+    status: "Entrevista",
+    observacoes: "",
+    atualizado: "15/12/2026",
+  },
+  {
+    id: 3,
+    cpf: "***.544.***-**",
+    nome: "Beatriz Souza",
+    celular: "(11) 99999-XXXX",
+    email: "beatriz@example.com",
+    sexo: "Feminino",
+    nascimento: "1998-11-09",
+    habilidades: ["CSS", "JS"],
+    status: "Cadastrado",
+    observacoes: "",
+    atualizado: "15/12/2026",
   },
 ];
 
 const modalCandidato = document.getElementById("modalCandidato");
 const modal = new window.bootstrap.Modal(modalCandidato);
 const formulario = document.getElementById("formularioCandidato");
-const { cpf, nome, celular, email, sexo, nascimento } = formulario.elements;
+const campos = formulario.elements;
 const opcoesHabilidades = formulario.querySelectorAll('[name="habilidades"]');
-const busca = document.getElementById("busca");
-const lista = document.getElementById("listaCandidatos");
 const botaoNovo = document.getElementById("novoCandidato");
 const botaoSalvar = document.getElementById("salvarCandidato");
+const painel = document.getElementById("painel");
+const detalhes = new window.bootstrap.Offcanvas(painel);
+const statusPainel = document.getElementById("statusPainel");
+const atualizacao = document.getElementById("atualizacao");
+const nota = document.getElementById("nota");
+const editarNota = document.getElementById("editarNota");
+const formularioNota = document.getElementById("formularioNota");
+const textoNota = document.getElementById("textoNota");
+const mensagemNota = document.getElementById("mensagemNota");
+const confirmacao = document.getElementById("confirmacao");
+const aviso = document.getElementById("aviso");
+const toast = new window.bootstrap.Toast(aviso, { delay: 2700 });
+
+for (const seletor of [campos.status, statusPainel, document.getElementById("filtroStatus")]) {
+  for (const etapa of etapas) seletor.add(new Option(etapa));
+}
 
 let proximoId = candidatos.length + 1;
 let candidatoEmEdicao = null;
+let candidatoNoPainel = null;
 let botaoOrigem = null;
+let estadoInicial = "";
+let abrirEdicao = false;
+
+const listarCandidatos = iniciarLista(candidatos, {
+  visualizar: abrirPainel,
+  editar: abrirModal,
+  remover: removerCandidato,
+});
+
+function notificar(mensagem) {
+  aviso.textContent = mensagem;
+  toast.show();
+}
+
+function devolverFoco() {
+  const destino = document.getElementById(botaoOrigem.id);
+  (destino && !destino.hidden ? destino : botaoNovo).focus();
+  botaoOrigem = null;
+}
+
+function confirmar(titulo, mensagem, acao, aoConfirmar) {
+  document.getElementById("tituloConfirmacao").textContent = titulo;
+  document.getElementById("mensagemConfirmacao").textContent = mensagem;
+  confirmacao.querySelector(".btn-danger").textContent = acao;
+  const origem = document.querySelector(".modal.show, .offcanvas.show") || document.body;
+  origem.append(confirmacao);
+  confirmacao.returnValue = "";
+  confirmacao.addEventListener("close", () => {
+    if (confirmacao.returnValue === "confirmar") aoConfirmar();
+  }, { once: true });
+  confirmacao.showModal();
+}
+
+confirmacao.addEventListener("keydown", evento => {
+  if (evento.key === "Escape") evento.stopPropagation();
+});
+
+function removerCandidato(candidato) {
+  const avisoExclusao = candidato.curriculo ? " e seu currículo serão excluídos." : " será excluído.";
+  confirmar("Remover candidato?", `O cadastro de ${candidato.nome}${avisoExclusao}`, "Remover", () => {
+    const indice = candidatos.indexOf(candidato);
+    if (indice === -1) return;
+    if (candidato.curriculo) URL.revokeObjectURL(candidato.curriculo.url);
+    candidatos.splice(indice, 1);
+    if (candidatoNoPainel) detalhes.hide();
+    else botaoNovo.focus();
+    listarCandidatos();
+    notificar("Candidato removido.");
+  });
+}
+
+const pdf = document.getElementById("pdf");
+const nomeArquivo = document.getElementById("nomeArquivo");
+const escolher = document.getElementById("escolher");
+const botaoRemoverAnexo = document.getElementById("removerAnexo");
+const erroArquivo = document.getElementById("erroArquivo");
+let anexo = null;
+
+function mostrarAnexo() {
+  const removido = !anexo && candidatoEmEdicao?.curriculo;
+  nomeArquivo.textContent = anexo?.name || (removido ? "Remoção ao salvar" : "Sem anexo");
+  nomeArquivo.title = anexo?.name || "";
+  escolher.textContent = anexo ? "Substituir PDF" : "Anexar PDF";
+  botaoRemoverAnexo.hidden = !anexo && !removido;
+  botaoRemoverAnexo.textContent = removido ? "Desfazer" : "Remover PDF";
+  botaoRemoverAnexo.classList.toggle("desfazer", Boolean(removido));
+  botaoRemoverAnexo.classList.toggle("perigo", !removido);
+  erroArquivo.textContent = "";
+}
+
+escolher.addEventListener("click", () => pdf.click());
+pdf.addEventListener("change", () => {
+  const arquivo = pdf.files[0];
+  pdf.value = "";
+  if (!arquivo) return;
+  if (arquivo.type !== "application/pdf") {
+    erroArquivo.textContent = "Selecione um arquivo PDF.";
+    return;
+  }
+  anexo = arquivo;
+  mostrarAnexo();
+});
+
+botaoRemoverAnexo.addEventListener("click", () => {
+  anexo = anexo ? null : candidatoEmEdicao.curriculo.arquivo;
+  mostrarAnexo();
+  if (botaoRemoverAnexo.hidden) escolher.focus();
+});
 
 function abrirModal(botao, candidato = null) {
+  toast.hide();
   candidatoEmEdicao = candidato;
   botaoOrigem = botao;
-
+  document.getElementById("tituloModal").textContent = candidato ? "Editar candidato" : "Novo candidato";
   if (candidato) {
-    cpf.value = candidato.cpf;
-    nome.value = candidato.nome;
-    celular.value = candidato.celular;
-    email.value = candidato.email;
-    sexo.value = candidato.sexo;
-    nascimento.value = candidato.nascimento;
-
+    for (const campo of ["cpf", "nome", "celular", "email", "sexo", "nascimento", "status", "observacoes"]) {
+      campos[campo].value = candidato[campo];
+    }
     for (const opcao of opcoesHabilidades) {
       opcao.checked = candidato.habilidades.includes(opcao.value);
     }
   }
-
+  anexo = candidato?.curriculo?.arquivo || null;
+  mostrarAnexo();
+  estadoInicial = estadoFormulario();
   modal.show(botao);
+}
+
+function estadoFormulario() {
+  return new URLSearchParams(new FormData(formulario)).toString();
 }
 
 function salvarCandidato(evento) {
   evento.preventDefault();
   if (botaoSalvar.disabled) return;
-
-  const dados = {
-    cpf: cpf.value,
-    nome: nome.value,
-    celular: celular.value,
-    email: email.value,
-    sexo: sexo.value,
-    nascimento: nascimento.value,
-    habilidades: new FormData(formulario).getAll("habilidades"),
-  };
-
-  if (candidatoEmEdicao) {
-    Object.assign(candidatoEmEdicao, dados);
-  } else {
-    candidatos.push({ id: proximoId++, ...dados });
+  const dados = new FormData(formulario);
+  const habilidades = dados.getAll("habilidades");
+  if (!habilidades.length) {
+    opcoesHabilidades[0].setCustomValidity("Selecione pelo menos uma habilidade.");
+    opcoesHabilidades[0].reportValidity();
+    return;
   }
 
+  const candidato = candidatoEmEdicao || { id: proximoId++ };
+  if (anexo !== (candidato.curriculo?.arquivo || null)) {
+    const anterior = candidato.curriculo;
+    candidato.curriculo = anexo ? { arquivo: anexo, url: URL.createObjectURL(anexo) } : null;
+    if (anterior) URL.revokeObjectURL(anterior.url);
+  }
+  for (const [campo, valor] of dados) {
+    if (campo !== "habilidades") candidato[campo] = valor.trim();
+  }
+  candidato.habilidades = habilidades;
+  candidato.atualizado = new Date().toLocaleDateString("pt-BR");
+  if (!candidatoEmEdicao) candidatos.push(candidato);
   listarCandidatos();
+  notificar(candidatoEmEdicao ? "Alterações salvas." : "Candidato cadastrado com sucesso.");
+  fecharFormulario();
+}
+
+function fecharFormulario() {
+  estadoInicial = null;
   modal.hide();
 }
 
-function listarCandidatos() {
-  const termo = busca.value.toLowerCase();
-  const linhas = document.createDocumentFragment();
-
-  for (const candidato of candidatos) {
-    const valores = [
-      candidato.cpf,
-      candidato.nome,
-      candidato.celular,
-      candidato.email,
-      candidato.sexo,
-      candidato.nascimento.split("-").reverse().join("/"),
-      candidato.habilidades.join(", ").toUpperCase(),
-    ];
-
-    if (!valores.join(" ").toLowerCase().includes(termo)) continue;
-
-    const linha = document.createElement("tr");
-    for (const valor of valores) {
-      linha.insertCell().textContent = valor;
-    }
-
-    const editar = document.createElement("button");
-    editar.type = "button";
-    editar.textContent = "Editar";
-    editar.addEventListener("click", () => abrirModal(editar, candidato));
-    linha.insertCell().append(editar);
-
-    const remover = document.createElement("button");
-    remover.type = "button";
-    remover.textContent = "Remover";
-    remover.addEventListener("click", () => window.alert("Erro ao remover!"));
-    linha.insertCell().append(remover);
-
-    linhas.append(linha);
-  }
-
-  lista.replaceChildren(linhas);
-}
-
 botaoNovo.addEventListener("click", () => abrirModal(botaoNovo));
-busca.addEventListener("input", listarCandidatos);
 formulario.addEventListener("submit", salvarCandidato);
+for (const opcao of opcoesHabilidades) {
+  opcao.addEventListener("change", () => opcoesHabilidades[0].setCustomValidity(""));
+}
 
 modalCandidato.addEventListener("shown.bs.modal", () => {
   botaoSalvar.disabled = false;
-  cpf.focus();
+  campos.cpf.focus();
+  formulario.querySelector(".modal-body").scrollTop = 0;
 });
 
-modalCandidato.addEventListener("hide.bs.modal", () => {
+modalCandidato.addEventListener("hide.bs.modal", evento => {
+  const alterado = estadoFormulario() !== estadoInicial;
+  const arquivoOriginal = candidatoEmEdicao?.curriculo?.arquivo || null;
+  if (estadoInicial !== null && (alterado || anexo !== arquivoOriginal)) {
+    evento.preventDefault();
+    confirmar("Descartar alterações?", "Os dados alterados serão perdidos.", "Descartar", fecharFormulario);
+    return;
+  }
   botaoSalvar.disabled = true;
 });
 
 modalCandidato.addEventListener("hidden.bs.modal", () => {
   formulario.reset();
+  opcoesHabilidades[0].setCustomValidity("");
   candidatoEmEdicao = null;
-  (botaoOrigem?.isConnected ? botaoOrigem : botaoNovo).focus();
-  botaoOrigem = null;
+  anexo = null;
+  mostrarAnexo();
+  devolverFoco();
 });
 
-listarCandidatos();
+function abrirPainel(botao, candidato) {
+  toast.hide();
+  botaoOrigem = botao;
+  candidatoNoPainel = candidato;
+  document.getElementById("nomePainel").textContent = candidato.nome;
+  document.getElementById("emailPainel").textContent = candidato.email;
+  document.getElementById("celularPainel").textContent = formatarCelular(candidato.celular);
+  document.getElementById("cpfPainel").textContent = ocultarCpf(candidato.cpf);
+  document.getElementById("nascimentoPainel").textContent = nascimentoComIdade(candidato.nascimento);
+  document.getElementById("sexoPainel").textContent = candidato.sexo;
+  atualizacao.textContent = `Atualizado em ${candidato.atualizado}`;
+  statusPainel.value = candidato.status;
+  mostrarHabilidades(painel.querySelector(".etiquetas"), candidato.habilidades);
+  mostrarCurriculo(document.getElementById("curriculoPainel"), candidato.curriculo, true);
+  mostrarNota();
+  mensagemNota.textContent = "";
+  painel.querySelector(".offcanvas-body").scrollTop = 0;
+  document.getElementById("nomePainel").scrollTop = 0;
+  detalhes.show(botao);
+}
+
+function atualizarPainel() {
+  candidatoNoPainel.atualizado = new Date().toLocaleDateString("pt-BR");
+  atualizacao.textContent = `Atualizado em ${candidatoNoPainel.atualizado}`;
+}
+
+statusPainel.addEventListener("change", () => {
+  candidatoNoPainel.status = statusPainel.value;
+  atualizarPainel();
+  listarCandidatos();
+});
+
+function mostrarNota() {
+  formularioNota.hidden = true;
+  nota.hidden = false;
+  editarNota.hidden = false;
+  nota.textContent = candidatoNoPainel.observacoes || "Nenhuma observação.";
+  editarNota.querySelector("span").textContent = candidatoNoPainel.observacoes ? "Editar" : "Adicionar";
+}
+
+editarNota.addEventListener("click", () => {
+  mensagemNota.textContent = "";
+  editarNota.hidden = true;
+  nota.hidden = true;
+  formularioNota.hidden = false;
+  textoNota.value = candidatoNoPainel.observacoes;
+  textoNota.focus();
+  textoNota.setSelectionRange(textoNota.value.length, textoNota.value.length);
+});
+
+document.getElementById("cancelarNota").addEventListener("click", () => {
+  mostrarNota();
+  editarNota.focus();
+});
+
+formularioNota.addEventListener("submit", evento => {
+  evento.preventDefault();
+  candidatoNoPainel.observacoes = textoNota.value.trim();
+  atualizarPainel();
+  mostrarNota();
+  editarNota.focus();
+  mensagemNota.textContent = candidatoNoPainel.observacoes ? "Observação salva." : "Observação removida.";
+});
+
+function notaAlterada() {
+  return !formularioNota.hidden && textoNota.value !== candidatoNoPainel.observacoes;
+}
+
+function verificarNota(continuar) {
+  if (notaAlterada()) {
+    confirmar("Descartar observação?", "Há alterações que ainda não foram salvas.", "Descartar", () => {
+      mostrarNota();
+      continuar();
+    });
+  } else {
+    continuar();
+  }
+}
+
+document.getElementById("removerPainel").addEventListener("click", () => {
+  verificarNota(() => removerCandidato(candidatoNoPainel));
+});
+
+document.getElementById("editarPainel").addEventListener("click", () => {
+  verificarNota(() => {
+    abrirEdicao = true;
+    detalhes.hide();
+  });
+});
+
+painel.addEventListener("keydown", evento => {
+  if (evento.key === "Escape" && notaAlterada()) evento.preventDefault();
+});
+
+painel.addEventListener("hide.bs.offcanvas", evento => {
+  if (notaAlterada()) {
+    evento.preventDefault();
+    verificarNota(() => detalhes.hide());
+  }
+});
+
+painel.addEventListener("hidden.bs.offcanvas", () => {
+  if (abrirEdicao) abrirModal(botaoOrigem, candidatoNoPainel);
+  else devolverFoco();
+  abrirEdicao = false;
+  candidatoNoPainel = null;
+});
