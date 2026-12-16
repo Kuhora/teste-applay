@@ -25,12 +25,21 @@ export function formatarCelular(celular) {
     .replace(/(\d{5})(?=\d)/, "$1-");
 }
 
-export function nascimentoComIdade(data) {
+export function dataCivilAtual() {
   const hoje = new Date();
-  const [ano, mes, dia] = data.split("-").map(Number);
-  let idade = hoje.getFullYear() - ano;
-  const mesAtual = hoje.getMonth() + 1;
-  if (mesAtual < mes || (mesAtual === mes && hoje.getDate() < dia)) idade--;
+  const ano = String(hoje.getFullYear()).padStart(4, "0");
+  const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+  const dia = String(hoje.getDate()).padStart(2, "0");
+  return `${ano}-${mes}-${dia}`;
+}
+
+export function calcularIdade(data, referencia) {
+  const anos = Number(referencia.slice(0, 4)) - Number(data.slice(0, 4));
+  return anos - Number(referencia.slice(5) < data.slice(5));
+}
+
+export function nascimentoComIdade(data) {
+  const idade = calcularIdade(data, dataCivilAtual());
   const nascimento = data.split("-").reverse().join("/");
   if (idade < 0) return nascimento;
   return `${nascimento} (${idade} ${idade === 1 ? "ano" : "anos"})`;

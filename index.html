@@ -76,7 +76,7 @@
 
     <div class="modal fade" id="modalCandidato" tabindex="-1" aria-labelledby="tituloModal" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-        <form id="formularioCandidato" class="modal-content">
+        <form id="formularioCandidato" class="modal-content" novalidate>
           <header class="modal-header">
             <div>
               <h2 id="tituloModal"></h2>
@@ -89,33 +89,39 @@
           <div class="modal-body">
             <div>
               <label for="cpf">CPF</label>
-              <input type="text" id="cpf" name="cpf" class="form-control" inputmode="numeric" placeholder="000.000.000-00" required>
+              <input type="text" id="cpf" name="cpf" class="form-control" inputmode="numeric" placeholder="000.000.000-00" aria-describedby="erro-cpf" required>
+              <div class="invalid-feedback" id="erro-cpf" hidden></div>
             </div>
             <div class="duplo">
               <label for="nome">Nome completo</label>
-              <input type="text" id="nome" name="nome" class="form-control" required>
+              <input type="text" id="nome" name="nome" class="form-control" aria-describedby="erro-nome" required>
+              <div class="invalid-feedback" id="erro-nome" hidden></div>
             </div>
             <div>
               <label for="celular">Celular</label>
-              <input type="tel" id="celular" name="celular" class="form-control" inputmode="numeric" placeholder="(00) 00000-0000" required>
+              <input type="tel" id="celular" name="celular" class="form-control" inputmode="numeric" placeholder="(00) 00000-0000" aria-describedby="erro-celular" required>
+              <div class="invalid-feedback" id="erro-celular" hidden></div>
             </div>
             <div>
               <label for="email">E-mail</label>
-              <input type="email" id="email" name="email" class="form-control" required>
+              <input type="email" id="email" name="email" class="form-control" aria-describedby="erro-email" required>
+              <div class="invalid-feedback" id="erro-email" hidden></div>
             </div>
             <div>
               <label for="nascimento">Data de nascimento</label>
-              <input type="date" id="nascimento" name="nascimento" class="form-control" required>
+              <input type="date" id="nascimento" name="nascimento" class="form-control" aria-describedby="erro-nascimento" required>
+              <div class="invalid-feedback" id="erro-nascimento" hidden></div>
             </div>
             <div>
               <label for="sexo">Sexo</label>
-              <select id="sexo" name="sexo" class="form-select" required>
+              <select id="sexo" name="sexo" class="form-select" aria-describedby="erro-sexo" required>
                 <option value="">Selecione</option>
                 <option>Feminino</option>
                 <option>Masculino</option>
               </select>
+              <div class="invalid-feedback" id="erro-sexo" hidden></div>
             </div>
-            <fieldset class="duplo">
+            <fieldset class="duplo" aria-describedby="erro-habilidades">
               <legend>Habilidades <span class="perigo">*</span></legend>
               <div class="habilidades d-flex flex-wrap">
                 <label><input class="form-check-input" type="checkbox" name="habilidades" value="HTML"> HTML</label>
@@ -123,20 +129,24 @@
                 <label><input class="form-check-input" type="checkbox" name="habilidades" value="JS"> JS</label>
                 <label><input class="form-check-input" type="checkbox" name="habilidades" value="Bootstrap"> Bootstrap</label>
               </div>
+              <div class="invalid-feedback" id="erro-habilidades" hidden></div>
             </fieldset>
             <div>
               <label for="status">Status</label>
-              <select class="form-select" id="status" name="status" required></select>
+              <select class="form-select" id="status" name="status" aria-describedby="erro-status" required></select>
+              <div class="invalid-feedback" id="erro-status" hidden></div>
             </div>
             <div class="duplo">
               <label for="pdf">Currículo em PDF (opcional)</label>
               <div class="anexo d-flex align-items-center">
                 <input type="file" id="pdf" accept="application/pdf,.pdf" hidden>
                 <span id="nomeArquivo" class="text-truncate" aria-live="polite"></span>
-                <button type="button" id="escolher" class="btn ms-auto" aria-describedby="nomeArquivo"></button>
+                <button type="button" id="escolher" class="btn ms-auto" aria-describedby="nomeArquivo limiteArquivo erroArquivo"></button>
                 <button type="button" id="removerAnexo" class="btn" hidden></button>
               </div>
-              <small id="erroArquivo" class="perigo" role="alert"></small>
+              <small id="limiteArquivo" class="mt-1">Tamanho máximo de 5 MB.</small>
+              <div id="erroArquivo" class="invalid-feedback" aria-live="polite" hidden></div>
+              <button type="button" class="link mt-1" id="descartarArquivoInvalido" hidden>Descartar arquivo inválido</button>
             </div>
             <div class="observacoes">
               <label for="observacoes">Observações (opcional)</label>

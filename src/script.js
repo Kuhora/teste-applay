@@ -1,8 +1,9 @@
 import { etapas, iniciarLista } from "./listagem.js";
 import {
-  formatarCelular, formatarCpf, limiteDigitos, mostrarCurriculo, mostrarHabilidades,
+  dataCivilAtual, formatarCelular, formatarCpf, limiteDigitos, mostrarCurriculo, mostrarHabilidades,
   nascimentoComIdade, ocultarCpf, somenteDigitos,
 } from "./formatacao.js";
+import { validarCandidato, validarCurriculo } from "./validacoes.js";
 
 const candidatos = [
   {
@@ -55,6 +56,23 @@ const preencherMascaras = {
   celular: aplicarMascara(campos.celular, formatarCelular),
 };
 const opcoesHabilidades = formulario.querySelectorAll('[name="habilidades"]');
+const opcoes = {
+  sexos: [...campos.sexo.options].map(opcao => opcao.value).filter(Boolean),
+  habilidades: [...opcoesHabilidades].map(opcao => opcao.value),
+  status: etapas,
+};
+const controlesValidacao = {
+  cpf: [campos.cpf],
+  nome: [campos.nome],
+  celular: [campos.celular],
+  email: [campos.email],
+  nascimento: [campos.nascimento],
+  sexo: [campos.sexo],
+  habilidades: opcoesHabilidades,
+  status: [campos.status],
+};
+let tentouSalvar = false;
+for (const opcao of opcoesHabilidades) opcao.setAttribute("aria-describedby", "erro-habilidades");
 const botaoNovo = document.getElementById("novoCandidato");
 const botaoSalvar = document.getElementById("salvarCandidato");
 const painel = document.getElementById("painel");
@@ -134,7 +152,19 @@ const nomeArquivo = document.getElementById("nomeArquivo");
 const escolher = document.getElementById("escolher");
 const botaoRemoverAnexo = document.getElementById("removerAnexo");
 const erroArquivo = document.getElementById("erroArquivo");
+const descartarArquivoInvalido = document.getElementById("descartarArquivoInvalido");
 let anexo = null;
+let revisaoAnexo = 0;
+let validandoAnexo = false;
+
+function mostrarErroArquivo(erro = "") {
+  erroArquivo.textContent = erro;
+  erroArquivo.hidden = !erro;
+  descartarArquivoInvalido.hidden = !erro;
+  escolher.closest(".anexo").classList.toggle("is-invalid", Boolean(erro));
+  if (erro) escolher.setAttribute("aria-invalid", "true");
+  else escolher.removeAttribute("aria-invalid");
+}
 
 function mostrarAnexo() {
   const removido = !anexo && candidatoEmEdicao?.curriculo;
@@ -145,23 +175,40 @@ function mostrarAnexo() {
   botaoRemoverAnexo.textContent = removido ? "Desfazer" : "Remover PDF";
   botaoRemoverAnexo.classList.toggle("desfazer", Boolean(removido));
   botaoRemoverAnexo.classList.toggle("perigo", !removido);
-  erroArquivo.textContent = "";
 }
 
 escolher.addEventListener("click", () => pdf.click());
-pdf.addEventListener("change", () => {
+pdf.addEventListener("change", async () => {
   const arquivo = pdf.files[0];
   pdf.value = "";
   if (!arquivo) return;
-  if (arquivo.type !== "application/pdf") {
-    erroArquivo.textContent = "Selecione um arquivo PDF.";
-    return;
+  const revisao = ++revisaoAnexo;
+  validandoAnexo = true;
+  botaoSalvar.disabled = true;
+  mostrarErroArquivo();
+
+  const erro = await validarCurriculo(arquivo);
+  if (revisao !== revisaoAnexo) return;
+
+  validandoAnexo = false;
+  botaoSalvar.disabled = false;
+  mostrarErroArquivo(erro);
+  if (!erro) {
+    anexo = arquivo;
+    mostrarAnexo();
   }
-  anexo = arquivo;
-  mostrarAnexo();
+});
+
+descartarArquivoInvalido.addEventListener("click", () => {
+  mostrarErroArquivo();
+  escolher.focus();
 });
 
 botaoRemoverAnexo.addEventListener("click", () => {
+  revisaoAnexo++;
+  validandoAnexo = false;
+  botaoSalvar.disabled = false;
+  mostrarErroArquivo();
   anexo = anexo ? null : candidatoEmEdicao.curriculo.arquivo;
   mostrarAnexo();
   if (botaoRemoverAnexo.hidden) escolher.focus();
@@ -250,31 +297,60 @@ function aplicarMascara(campo, formatar) {
 
 function salvarCandidato(evento) {
   evento.preventDefault();
-  if (botaoSalvar.disabled) return;
-  const dados = new FormData(formulario);
-  const habilidades = dados.getAll("habilidades");
-  if (!habilidades.length) {
-    opcoesHabilidades[0].setCustomValidity("Selecione pelo menos uma habilidade.");
-    opcoesHabilidades[0].reportValidity();
+  if (botaoSalvar.disabled || validandoAnexo) return;
+  tentouSalvar = true;
+  const { dados, erros } = validarFormulario();
+  const primeiroCampo = Object.keys(controlesValidacao).find(campo => erros[campo]);
+  if (primeiroCampo || !erroArquivo.hidden) {
+    const controle = primeiroCampo ? controlesValidacao[primeiroCampo][0] : escolher;
+    controle.focus({ preventScroll: true });
+    controle.scrollIntoView({ block: "nearest" });
     return;
   }
 
+  botaoSalvar.disabled = true;
   const candidato = candidatoEmEdicao || { id: proximoId++ };
   if (anexo !== (candidato.curriculo?.arquivo || null)) {
     const anterior = candidato.curriculo;
     candidato.curriculo = anexo ? { arquivo: anexo, url: URL.createObjectURL(anexo) } : null;
     if (anterior) URL.revokeObjectURL(anterior.url);
   }
-  for (const [campo, valor] of dados) {
-    if (campo === "habilidades") continue;
-    candidato[campo] = preencherMascaras[campo] ? somenteDigitos(valor).slice(0, limiteDigitos) : valor.trim();
-  }
-  candidato.habilidades = habilidades;
+  Object.assign(candidato, dados);
   candidato.atualizado = new Date().toLocaleDateString("pt-BR");
   if (!candidatoEmEdicao) candidatos.push(candidato);
   listarCandidatos();
   notificar(candidatoEmEdicao ? "Alterações salvas." : "Candidato cadastrado com sucesso.");
   fecharFormulario();
+}
+
+function mostrarErros(erros) {
+  for (const [campo, controles] of Object.entries(controlesValidacao)) {
+    const mensagem = erros[campo] || "";
+    const feedback = document.getElementById(`erro-${campo}`);
+    feedback.textContent = mensagem;
+    feedback.hidden = !mensagem;
+    for (const controle of controles) {
+      controle.classList.toggle("is-invalid", Boolean(mensagem));
+      if (mensagem) controle.setAttribute("aria-invalid", "true");
+      else controle.removeAttribute("aria-invalid");
+    }
+  }
+}
+
+function validarFormulario() {
+  const formularioDados = new FormData(formulario);
+  const entrada = Object.fromEntries(formularioDados);
+  entrada.habilidades = formularioDados.getAll("habilidades");
+  const resultado = validarCandidato(entrada, {
+    candidatos,
+    idEdicao: candidatoEmEdicao?.id,
+    opcoes,
+    referencia: dataCivilAtual(),
+  });
+  if (campos.nascimento.validity.badInput) resultado.erros.nascimento = "Data de nascimento inválida.";
+  if (campos.email.validity.typeMismatch) resultado.erros.email = "Informe um e-mail válido.";
+  mostrarErros(resultado.erros);
+  return resultado;
 }
 
 function fecharFormulario() {
@@ -284,12 +360,12 @@ function fecharFormulario() {
 
 botaoNovo.addEventListener("click", () => abrirModal(botaoNovo));
 formulario.addEventListener("submit", salvarCandidato);
-for (const opcao of opcoesHabilidades) {
-  opcao.addEventListener("change", () => opcoesHabilidades[0].setCustomValidity(""));
-}
+formulario.addEventListener("input", () => {
+  if (tentouSalvar) validarFormulario();
+});
 
 modalCandidato.addEventListener("shown.bs.modal", () => {
-  botaoSalvar.disabled = false;
+  botaoSalvar.disabled = validandoAnexo;
   campos.cpf.focus();
   formulario.querySelector(".modal-body").scrollTop = 0;
 });
@@ -297,18 +373,22 @@ modalCandidato.addEventListener("shown.bs.modal", () => {
 modalCandidato.addEventListener("hide.bs.modal", evento => {
   const alterado = estadoFormulario() !== estadoInicial;
   const arquivoOriginal = candidatoEmEdicao?.curriculo?.arquivo || null;
-  if (estadoInicial !== null && (alterado || anexo !== arquivoOriginal)) {
+  if (estadoInicial !== null && (alterado || anexo !== arquivoOriginal || validandoAnexo)) {
     evento.preventDefault();
     confirmar("Descartar alterações?", "Os dados alterados serão perdidos.", "Descartar", fecharFormulario);
     return;
   }
+  revisaoAnexo++;
+  validandoAnexo = false;
   botaoSalvar.disabled = true;
 });
 
 modalCandidato.addEventListener("hidden.bs.modal", () => {
   formulario.reset();
   for (const preencher of Object.values(preencherMascaras)) preencher("");
-  opcoesHabilidades[0].setCustomValidity("");
+  tentouSalvar = false;
+  mostrarErros({});
+  mostrarErroArquivo();
   candidatoEmEdicao = null;
   anexo = null;
   mostrarAnexo();

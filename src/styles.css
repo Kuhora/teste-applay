@@ -297,6 +297,9 @@ legend { float: none; }
 }
 
 .anexo .btn { padding: 5px 10px; flex: none; }
+#formularioCandidato .invalid-feedback:not([hidden]) { display: block; }
+#formularioCandidato .invalid-feedback { color: var(--perigo); }
+.anexo.is-invalid { border-color: var(--perigo); }
 #escolher, #removerAnexo.desfazer { color: var(--azul); background: #edf4ff; border-color: #cedff8; }
 #escolher:hover, #removerAnexo.desfazer:hover { background: #daeaff; }
 #removerAnexo { font-size: 13px; padding: 6px; border: 0; }
