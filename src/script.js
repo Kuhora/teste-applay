@@ -4,8 +4,12 @@ import {
   nascimentoComIdade, ocultarCpf, somenteDigitos,
 } from "./formatacao.js";
 import { validarCandidato, validarCurriculo } from "./validacoes.js";
+import {
+  atualizarCandidato, cadastrarCandidato, excluirCandidato, inicializarBanco,
+  listarCandidatos as carregarCandidatosDoBanco,
+} from "./armazenamento.js";
 
-const candidatos = [
+const candidatosIniciais = [
   {
     id: 1,
     cpf: "00048213780",
@@ -46,6 +50,7 @@ const candidatos = [
     atualizado: "15/12/2026",
   },
 ];
+const candidatos = [];
 
 const modalCandidato = document.getElementById("modalCandidato");
 const modal = new window.bootstrap.Modal(modalCandidato);
@@ -74,6 +79,9 @@ const controlesValidacao = {
 let tentouSalvar = false;
 for (const opcao of opcoesHabilidades) opcao.setAttribute("aria-describedby", "erro-habilidades");
 const botaoNovo = document.getElementById("novoCandidato");
+const busca = document.getElementById("busca");
+const filtroStatus = document.getElementById("filtroStatus");
+const contador = document.getElementById("contador");
 const botaoSalvar = document.getElementById("salvarCandidato");
 const painel = document.getElementById("painel");
 const detalhes = new window.bootstrap.Offcanvas(painel);
@@ -88,22 +96,66 @@ const confirmacao = document.getElementById("confirmacao");
 const aviso = document.getElementById("aviso");
 const toast = new window.bootstrap.Toast(aviso, { delay: 2700 });
 
-for (const seletor of [campos.status, statusPainel, document.getElementById("filtroStatus")]) {
+for (const seletor of [campos.status, statusPainel, filtroStatus]) {
   for (const etapa of etapas) seletor.add(new Option(etapa));
 }
 
-let proximoId = candidatos.length + 1;
+let banco;
+let renderizarCandidatos;
+let gravando = false;
 let candidatoEmEdicao = null;
 let candidatoNoPainel = null;
 let botaoOrigem = null;
 let estadoInicial = "";
 let abrirEdicao = false;
 
-const listarCandidatos = iniciarLista(candidatos, {
-  visualizar: abrirPainel,
-  editar: abrirModal,
-  remover: removerCandidato,
-});
+async function carregarInterface() {
+  try {
+    banco = await inicializarBanco(candidatosIniciais);
+    const registros = await carregarCandidatosDoBanco(banco);
+    for (const candidato of registros) {
+      if (candidato.curriculo) candidato.curriculo.url = URL.createObjectURL(candidato.curriculo.arquivo);
+      candidatos.push(candidato);
+    }
+  } catch (erro) {
+    for (const candidato of candidatos) revogarCurriculo(candidato.curriculo);
+    candidatos.length = 0;
+    banco?.close();
+    banco = undefined;
+    contador.textContent = mensagemDeArmazenamento(erro, "Não foi possível carregar os candidatos. Recarregue a página.");
+    return;
+  }
+
+  renderizarCandidatos = iniciarLista(candidatos, {
+    visualizar: abrirPainel,
+    editar: abrirModal,
+    remover: removerCandidato,
+  });
+  document.querySelector(".table-responsive").hidden = false;
+  botaoNovo.disabled = busca.disabled = filtroStatus.disabled = false;
+}
+
+function revogarCurriculo(curriculo) {
+  if (curriculo?.url) URL.revokeObjectURL(curriculo.url);
+}
+
+function mensagemDeArmazenamento(erro, mensagem) {
+  if (erro.name === "ConflictError") {
+    return "Este cadastro foi alterado em outra aba. Recarregue a página antes de continuar.";
+  }
+  if (erro.name === "QuotaExceededError") return "Espaço de armazenamento insuficiente.";
+  if (["InvalidStateError", "SecurityError", "VersionError"].includes(erro.name)) {
+    return "Armazenamento indisponível. Recarregue a página e tente novamente.";
+  }
+  if (erro.name === "NotFoundError") return "Candidato não encontrado. Recarregue a página.";
+  return mensagem;
+}
+
+function bloquearGravacao(area, ativa) {
+  gravando = ativa;
+  area.inert = ativa;
+  area.setAttribute("aria-busy", String(ativa));
+}
 
 function notificar(mensagem) {
   aviso.textContent = mensagem;
@@ -134,15 +186,30 @@ confirmacao.addEventListener("keydown", evento => {
 });
 
 function removerCandidato(candidato) {
+  if (gravando || !banco) return;
+  const origem = document.activeElement;
   const avisoExclusao = candidato.curriculo ? " e seu currículo serão excluídos." : " será excluído.";
-  confirmar("Remover candidato?", `O cadastro de ${candidato.nome}${avisoExclusao}`, "Remover", () => {
+  confirmar("Remover candidato?", `O cadastro de ${candidato.nome}${avisoExclusao}`, "Remover", async () => {
     const indice = candidatos.indexOf(candidato);
-    if (indice === -1) return;
-    if (candidato.curriculo) URL.revokeObjectURL(candidato.curriculo.url);
+    if (gravando || indice === -1) return;
+    const peloPainel = candidatoNoPainel === candidato;
+    const area = peloPainel ? painel : document.querySelector("main");
+    bloquearGravacao(area, true);
+    try {
+      await excluirCandidato(banco, candidato.id, candidato.revisao);
+    } catch (erro) {
+      notificar(mensagemDeArmazenamento(erro, "Não foi possível remover o candidato. Tente novamente."));
+      return;
+    } finally {
+      bloquearGravacao(area, false);
+      origem.focus();
+    }
+
     candidatos.splice(indice, 1);
-    if (candidatoNoPainel) detalhes.hide();
+    revogarCurriculo(candidato.curriculo);
+    renderizarCandidatos();
+    if (peloPainel) detalhes.hide();
     else botaoNovo.focus();
-    listarCandidatos();
     notificar("Candidato removido.");
   });
 }
@@ -168,8 +235,9 @@ function mostrarErroArquivo(erro = "") {
 
 function mostrarAnexo() {
   const removido = !anexo && candidatoEmEdicao?.curriculo;
-  nomeArquivo.textContent = anexo?.name || (removido ? "Remoção ao salvar" : "Sem anexo");
-  nomeArquivo.title = anexo?.name || "";
+  const nome = anexo && (anexo.name || candidatoEmEdicao?.curriculo?.nome);
+  nomeArquivo.textContent = nome || (removido ? "Remoção ao salvar" : "Sem anexo");
+  nomeArquivo.title = nome || "";
   escolher.textContent = anexo ? "Substituir PDF" : "Anexar PDF";
   botaoRemoverAnexo.hidden = !anexo && !removido;
   botaoRemoverAnexo.textContent = removido ? "Desfazer" : "Remover PDF";
@@ -215,6 +283,7 @@ botaoRemoverAnexo.addEventListener("click", () => {
 });
 
 function abrirModal(botao, candidato = null) {
+  if (gravando || !banco) return;
   toast.hide();
   candidatoEmEdicao = candidato;
   botaoOrigem = botao;
@@ -295,9 +364,9 @@ function aplicarMascara(campo, formatar) {
   };
 }
 
-function salvarCandidato(evento) {
+async function salvarCandidato(evento) {
   evento.preventDefault();
-  if (botaoSalvar.disabled || validandoAnexo) return;
+  if (!banco || gravando || botaoSalvar.disabled || validandoAnexo) return;
   tentouSalvar = true;
   const { dados, erros } = validarFormulario();
   const primeiroCampo = Object.keys(controlesValidacao).find(campo => erros[campo]);
@@ -308,18 +377,48 @@ function salvarCandidato(evento) {
     return;
   }
 
+  const original = candidatoEmEdicao;
+  const anterior = original?.curriculo;
+  const mesmoArquivo = anexo === (anterior?.arquivo || null);
+  const curriculo = anexo ? {
+    arquivo: anexo,
+    nome: mesmoArquivo ? anterior.nome : anexo.name,
+    tipo: mesmoArquivo ? anterior.tipo : anexo.type,
+  } : null;
+  const candidato = { ...original, ...dados, curriculo, atualizado: new Date().toLocaleDateString("pt-BR") };
+
   botaoSalvar.disabled = true;
-  const candidato = candidatoEmEdicao || { id: proximoId++ };
-  if (anexo !== (candidato.curriculo?.arquivo || null)) {
-    const anterior = candidato.curriculo;
-    candidato.curriculo = anexo ? { arquivo: anexo, url: URL.createObjectURL(anexo) } : null;
-    if (anterior) URL.revokeObjectURL(anterior.url);
+  bloquearGravacao(formulario, true);
+  let falha;
+  try {
+    if (original) candidato.revisao = await atualizarCandidato(banco, candidato);
+    else {
+      candidato.id = await cadastrarCandidato(banco, candidato);
+      candidato.revisao = 0;
+    }
+  } catch (erro) {
+    falha = erro;
+  } finally {
+    bloquearGravacao(formulario, false);
+    botaoSalvar.disabled = false;
   }
-  Object.assign(candidato, dados);
-  candidato.atualizado = new Date().toLocaleDateString("pt-BR");
-  if (!candidatoEmEdicao) candidatos.push(candidato);
-  listarCandidatos();
-  notificar(candidatoEmEdicao ? "Alterações salvas." : "Candidato cadastrado com sucesso.");
+  if (falha) {
+    if (falha.name === "ConstraintError") {
+      mostrarErros({ cpf: "Este CPF já está cadastrado." });
+      campos.cpf.focus();
+    } else {
+      notificar(mensagemDeArmazenamento(falha, "Não foi possível salvar o candidato. Tente novamente."));
+      botaoSalvar.focus();
+    }
+    return;
+  }
+
+  if (curriculo) curriculo.url = mesmoArquivo ? anterior.url : URL.createObjectURL(curriculo.arquivo);
+  if (!mesmoArquivo) revogarCurriculo(anterior);
+  if (original) Object.assign(original, candidato);
+  else candidatos.push(candidato);
+  renderizarCandidatos();
+  notificar(original ? "Alterações salvas." : "Candidato cadastrado com sucesso.");
   fecharFormulario();
 }
 
@@ -371,6 +470,10 @@ modalCandidato.addEventListener("shown.bs.modal", () => {
 });
 
 modalCandidato.addEventListener("hide.bs.modal", evento => {
+  if (gravando) {
+    evento.preventDefault();
+    return;
+  }
   const alterado = estadoFormulario() !== estadoInicial;
   const arquivoOriginal = candidatoEmEdicao?.curriculo?.arquivo || null;
   if (estadoInicial !== null && (alterado || anexo !== arquivoOriginal || validandoAnexo)) {
@@ -396,6 +499,7 @@ modalCandidato.addEventListener("hidden.bs.modal", () => {
 });
 
 function abrirPainel(botao, candidato) {
+  if (gravando || !banco) return;
   toast.hide();
   botaoOrigem = botao;
   candidatoNoPainel = candidato;
@@ -416,15 +520,30 @@ function abrirPainel(botao, candidato) {
   detalhes.show(botao);
 }
 
-function atualizarPainel() {
-  candidatoNoPainel.atualizado = new Date().toLocaleDateString("pt-BR");
-  atualizacao.textContent = `Atualizado em ${candidatoNoPainel.atualizado}`;
+async function gravarNoPainel(alteracoes) {
+  const original = candidatoNoPainel;
+  const dados = { ...alteracoes, atualizado: new Date().toLocaleDateString("pt-BR") };
+  bloquearGravacao(painel, true);
+  try {
+    dados.revisao = await atualizarCandidato(banco, { ...original, ...dados });
+  } catch (erro) {
+    notificar(mensagemDeArmazenamento(erro, "Não foi possível gravar a alteração. Tente novamente."));
+    return false;
+  } finally {
+    bloquearGravacao(painel, false);
+  }
+  Object.assign(original, dados);
+  atualizacao.textContent = `Atualizado em ${original.atualizado}`;
+  renderizarCandidatos();
+  return true;
 }
 
-statusPainel.addEventListener("change", () => {
-  candidatoNoPainel.status = statusPainel.value;
-  atualizarPainel();
-  listarCandidatos();
+statusPainel.addEventListener("change", async () => {
+  if (gravando || !candidatoNoPainel) return;
+  const status = statusPainel.value;
+  statusPainel.value = candidatoNoPainel.status;
+  if (await gravarNoPainel({ status })) statusPainel.value = status;
+  statusPainel.focus();
 });
 
 function mostrarNota() {
@@ -450,10 +569,13 @@ document.getElementById("cancelarNota").addEventListener("click", () => {
   editarNota.focus();
 });
 
-formularioNota.addEventListener("submit", evento => {
+formularioNota.addEventListener("submit", async evento => {
   evento.preventDefault();
-  candidatoNoPainel.observacoes = textoNota.value.trim();
-  atualizarPainel();
+  if (gravando || !candidatoNoPainel) return;
+  if (!(await gravarNoPainel({ observacoes: textoNota.value.trim() }))) {
+    textoNota.focus();
+    return;
+  }
   mostrarNota();
   editarNota.focus();
   mensagemNota.textContent = candidatoNoPainel.observacoes ? "Observação salva." : "Observação removida.";
@@ -490,6 +612,10 @@ painel.addEventListener("keydown", evento => {
 });
 
 painel.addEventListener("hide.bs.offcanvas", evento => {
+  if (gravando) {
+    evento.preventDefault();
+    return;
+  }
   if (notaAlterada()) {
     evento.preventDefault();
     verificarNota(() => detalhes.hide());
@@ -502,3 +628,5 @@ painel.addEventListener("hidden.bs.offcanvas", () => {
   abrirEdicao = false;
   candidatoNoPainel = null;
 });
+
+carregarInterface();

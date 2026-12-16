@@ -65,12 +65,12 @@ export function mostrarCurriculo(elemento, curriculo, detalhes = false) {
   link.href = curriculo.url;
   link.target = "_blank";
   link.rel = "noopener";
-  link.setAttribute("aria-label", `Ver PDF em nova aba, ${curriculo.arquivo.name}`);
+  link.setAttribute("aria-label", `Ver PDF em nova aba, ${curriculo.nome}`);
   const icone = document.createElement("i");
   icone.className = "bi bi-file-earmark-text";
   icone.setAttribute("aria-hidden", "true");
   link.append(icone, "Ver PDF");
   elemento.replaceChildren();
-  if (detalhes) elemento.append(curriculo.arquivo.name);
+  if (detalhes) elemento.append(curriculo.nome);
   elemento.append(link);
 }

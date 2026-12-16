@@ -12,7 +12,7 @@
     <main>
       <header class="d-flex justify-content-between align-items-center">
         <h1>Lista de candidatos</h1>
-        <button type="button" id="novoCandidato" class="btn btn-primary">
+        <button type="button" id="novoCandidato" class="btn btn-primary" disabled>
           <i class="bi bi-plus-lg" aria-hidden="true"></i> Novo candidato
         </button>
       </header>
@@ -20,15 +20,15 @@
         <div class="pesquisa position-relative flex-grow-1">
           <label for="busca" class="visually-hidden">Buscar candidatos</label>
           <i class="bi bi-search" aria-hidden="true"></i>
-          <input id="busca" type="search" class="form-control" placeholder="Buscar por nome, CPF ou e-mail">
+          <input id="busca" type="search" class="form-control" placeholder="Buscar por nome, CPF ou e-mail" disabled>
         </div>
         <label for="filtroStatus" class="visually-hidden">Filtrar por status</label>
-        <select class="form-select" id="filtroStatus">
+        <select class="form-select" id="filtroStatus" disabled>
           <option value="">Todos os status</option>
         </select>
       </div>
 
-      <div class="table-responsive" role="region" aria-label="Lista de candidatos">
+      <div class="table-responsive" role="region" aria-label="Lista de candidatos" hidden>
         <table class="table align-middle mb-0" aria-label="Candidatos">
           <thead>
             <tr>
@@ -52,7 +52,7 @@
         </section>
       </div>
       <footer class="d-flex flex-wrap align-items-center justify-content-between">
-        <span id="contador" role="status"></span>
+        <span id="contador" role="status">Carregando candidatos…</span>
         <nav aria-label="Paginação" id="paginacao" hidden></nav>
       </footer>
     </main>
